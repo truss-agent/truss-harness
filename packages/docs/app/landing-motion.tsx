@@ -3,6 +3,29 @@
 import { useEffect, useRef } from "react";
 import type { ReactNode } from "react";
 
+export const revealMotion = {
+  from: { autoAlpha: 0, y: 42 },
+  to: {
+    autoAlpha: 1,
+    clearProps: "transform,opacity,visibility",
+    duration: 0.85,
+    ease: "power3.out",
+    y: 0,
+  },
+} as const;
+
+export const staggerMotion = {
+  from: { autoAlpha: 0, transition: "none", y: 28 },
+  to: {
+    autoAlpha: 1,
+    clearProps: "transform,opacity,visibility,transition",
+    duration: 0.6,
+    ease: "power2.out",
+    stagger: 0.1,
+    y: 0,
+  },
+} as const;
+
 export function LandingMotion({ children }: { readonly children: ReactNode }) {
   const root = useRef<HTMLDivElement>(null);
 
@@ -145,29 +168,26 @@ export function LandingMotion({ children }: { readonly children: ReactNode }) {
           root.current
             ?.querySelectorAll<HTMLElement>("[data-reveal]")
             .forEach((section) => {
-              gsap.from(section, {
-                autoAlpha: 0,
-                duration: 0.85,
-                ease: "power3.out",
+              gsap.fromTo(section, revealMotion.from, {
+                ...revealMotion.to,
                 scrollTrigger: {
                   once: true,
                   start: "top 84%",
                   trigger: section,
                 },
-                y: 42,
               });
             });
 
           root.current
             ?.querySelectorAll<HTMLElement>("[data-stagger]")
             .forEach((group) => {
-              gsap.from(Array.from(group.children), {
-                autoAlpha: 0,
-                duration: 0.6,
-                ease: "power2.out",
-                scrollTrigger: { once: true, start: "top 82%", trigger: group },
-                stagger: 0.1,
-                y: 28,
+              gsap.fromTo(Array.from(group.children), staggerMotion.from, {
+                ...staggerMotion.to,
+                scrollTrigger: {
+                  once: true,
+                  start: "top 82%",
+                  trigger: group,
+                },
               });
             });
         }, root);
