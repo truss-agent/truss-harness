@@ -5306,6 +5306,9 @@ body {
   .cell-grid-3 .cell:nth-child(n) {
     border-right: 0;
   }
+  .cell-grid-3 .cell:last-child {
+    border-bottom: 0;
+  }
   .cell {
     min-height: 0;
   }
