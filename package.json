@@ -44,13 +44,18 @@
     "@types/node": "^22.10.1",
     "typescript": "^5.7.2",
     "vitest": "4.1.12",
-    "vite": "6.4.5",
+    "vite": "6.4.6",
     "esbuild": "0.25.12"
   },
   "engines": {
     "node": ">=22.15.1"
   },
   "overrides": {
+    "cross-spawn@^7": "7.1.2",
+    "dompurify@^3": "3.5.1",
+    "ws@^6": "6.2.8",
+    "ws@^7": "7.5.15",
+    "ws@^8": "8.23.3",
     "brace-expansion@^1": "1.1.21",
     "brace-expansion@^2": "2.1.7",
     "brace-expansion@^5": "5.0.12",

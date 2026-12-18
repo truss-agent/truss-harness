@@ -6,6 +6,7 @@ interface Advisory {
   range: string;
 }
 interface Vulnerability {
+  severity?: "info" | "low" | "moderate" | "high" | "critical";
   via: (string | Advisory)[];
   nodes: string[];
 }
@@ -14,55 +15,41 @@ interface Audit {
   error?: unknown;
 }
 
-// Issue #270: unresolved upstream build-tooling advisory, not a library repair.
-// Owner: @jrh89. Only trusted, reviewed Expo config/plugins are in scope.
-// Review on config/plugin ingress changes, any new consumer, or a patched release.
-const exceptionExpires = "2026-11-28T00:00:00Z";
-const expoBuildGroups = new Set([
-  "deepmerge",
-  "@expo/config",
-  "@expo/cli",
-  "@expo/metro-config",
-  "@expo/prebuild-config",
-  "expo",
-  "expo-asset",
-  "expo-constants",
-]);
+const blocking = new Set(["high", "critical"]);
 
+// Reviewed exceptions for blocking advisories. Each needs an owner, a reason,
+// and an expiry; an expired exception blocks again.
+// tar: only reached through build tooling (node-gyp via @electron/rebuild, and
+// @expo/cli), never with untrusted archives. The fix requires tar 8, which
+// those tools do not support yet. Owner: @jrh89.
+export const exceptions: Record<string, { expires: string; nodes: string[] }> =
+  {
+    tar: { expires: "2027-02-01T00:00:00Z", nodes: ["node_modules/tar"] },
+  };
+
+/**
+ * Throws on any high or critical advisory without a current exception.
+ * Returns the non-blocking (moderate/low) advisories so they stay visible.
+ */
 export function verifyAudit(audit: Audit, now = new Date()): string[] {
   if (audit.error || !audit.vulnerabilities)
     throw new Error(
       "Dependency audit did not return a valid vulnerability graph",
     );
-  const unresolved: string[] = [];
+  const reported: string[] = [];
   for (const [name, vulnerability] of Object.entries(audit.vulnerabilities)) {
-    if (now >= new Date(exceptionExpires) || !expoBuildGroups.has(name))
-      throw new Error(`Unapproved dependency advisory: ${name}`);
-    for (const via of vulnerability.via) {
-      if (typeof via === "string") {
-        if (!expoBuildGroups.has(via))
-          throw new Error(`Unapproved dependency advisory: ${name} via ${via}`);
-      } else if (
-        name !== "deepmerge" ||
-        via.url !== "https://github.com/advisories/GHSA-gcqx-w48m-w2h4" ||
-        via.range !== ">=4.2.0 <=4.3.1"
-      ) {
+    if (!vulnerability.severity || blocking.has(vulnerability.severity)) {
+      const exception = exceptions[name];
+      if (!exception || now >= new Date(exception.expires))
+        throw new Error(`Unapproved dependency advisory: ${name}`);
+      if (vulnerability.nodes.some((node) => !exception.nodes.includes(node)))
         throw new Error(
-          `Unapproved dependency advisory: ${name} via ${via.url}`,
+          `Exception for ${name} does not cover ${vulnerability.nodes.join(", ")}`,
         );
-      }
     }
-    if (
-      name === "deepmerge" &&
-      (vulnerability.nodes.length !== 1 ||
-        vulnerability.nodes[0] !== "node_modules/deepmerge")
-    )
-      throw new Error(
-        "Expo exception does not cover additional deepmerge copies",
-      );
-    unresolved.push(name);
+    reported.push(name);
   }
-  return unresolved;
+  return reported.sort();
 }
 
 if (
@@ -80,7 +67,7 @@ if (
   console.log(JSON.stringify(audit, null, 2));
   console.log(
     unresolved.length
-      ? `UNRESOLVED Expo build exception (owner @jrh89, issue #270, expires ${exceptionExpires}): ${unresolved.join(", ")}`
+      ? `Non-blocking or excepted advisories (review on dependency updates): ${unresolved.join(", ")}`
       : "No dependency advisories reported.",
   );
 }

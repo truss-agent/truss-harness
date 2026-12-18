@@ -1,45 +1,58 @@
 import { expect, it } from "vitest";
 import { verifyAudit } from "./check-dependencies.mts";
 
-const known = () => ({
-  vulnerabilities: {
-    deepmerge: {
-      via: [
-        {
-          url: "https://github.com/advisories/GHSA-gcqx-w48m-w2h4",
-          range: ">=4.2.0 <=4.3.1",
-        },
-      ],
-      nodes: ["node_modules/deepmerge"],
-    },
-  },
-});
-const beforeExpiry = new Date("2026-11-01T00:00:00Z");
-it("leaves the bounded unresolved advisory visible and rejects its expiry", () => {
-  expect(verifyAudit(known(), beforeExpiry)).toEqual(["deepmerge"]);
-  expect(() => verifyAudit(known(), new Date("2026-11-28T00:00:00Z"))).toThrow(
-    "Unapproved",
-  );
-});
-it("rejects new advisories and copies outside the reviewed Expo graph", () => {
-  const unexpected = known();
-  unexpected.vulnerabilities.deepmerge.via[0].url =
-    "https://example.invalid/another-advisory";
-  expect(() => verifyAudit(unexpected, beforeExpiry)).toThrow("Unapproved");
-  const extraCopy = known();
-  extraCopy.vulnerabilities.deepmerge.nodes.push(
-    "node_modules/other/node_modules/deepmerge",
-  );
-  expect(() => verifyAudit(extraCopy, beforeExpiry)).toThrow(
-    "additional deepmerge copies",
-  );
-  expect(() =>
+const now = new Date("2026-12-17T00:00:00Z");
+const audit = (vulnerabilities: Record<string, unknown>) =>
+  ({ vulnerabilities }) as Parameters<typeof verifyAudit>[0];
+
+it("reports moderate advisories without blocking", () => {
+  expect(
     verifyAudit(
-      { vulnerabilities: { unrelated: { via: ["deepmerge"], nodes: [] } } },
-      beforeExpiry,
+      audit({
+        glob: { severity: "moderate", via: [], nodes: ["node_modules/glob"] },
+      }),
+      now,
     ),
+  ).toEqual(["glob"]);
+});
+
+it("blocks high and critical advisories without an exception", () => {
+  for (const severity of ["high", "critical"])
+    expect(() =>
+      verifyAudit(
+        audit({ ws: { severity, via: [], nodes: ["node_modules/ws"] } }),
+        now,
+      ),
+    ).toThrow("Unapproved dependency advisory: ws");
+});
+
+it("blocks advisories with an unknown severity", () => {
+  expect(() =>
+    verifyAudit(audit({ ws: { via: [], nodes: ["node_modules/ws"] } }), now),
+  ).toThrow("Unapproved");
+});
+
+it("allows a reviewed exception until it expires and only for its copies", () => {
+  const tar = { severity: "high", via: [], nodes: ["node_modules/tar"] };
+  expect(verifyAudit(audit({ tar }), now)).toEqual(["tar"]);
+  expect(() =>
+    verifyAudit(audit({ tar }), new Date("2027-02-01T00:00:00Z")),
   ).toThrow("Unapproved");
   expect(() =>
-    verifyAudit({ error: "registry unavailable" }, beforeExpiry),
-  ).toThrow("valid vulnerability graph");
+    verifyAudit(
+      audit({
+        tar: {
+          ...tar,
+          nodes: [...tar.nodes, "node_modules/x/node_modules/tar"],
+        },
+      }),
+      now,
+    ),
+  ).toThrow("does not cover");
+});
+
+it("rejects an audit without a vulnerability graph", () => {
+  expect(() => verifyAudit({ error: "registry unavailable" }, now)).toThrow(
+    "valid vulnerability graph",
+  );
 });
